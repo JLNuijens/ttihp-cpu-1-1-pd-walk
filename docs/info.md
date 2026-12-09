@@ -1,9 +1,28 @@
-# Difference
+# Input difference
 
-Jane Street protocol emulator on a 6×4. Same walks as the clocked entry. Two `512×32` macros, 4 KB.
+Jane Street protocol emulator. 6×4 tile. The supply is the tile supply. Nothing on this design has to be powered on.
 
-The cycle is the change in `uio[7:0]` minus `ui[7:0]`. The walk, the 32 bases, and a memory write move on that change. A template edge with no new difference does not move them.
+## The step
 
-Hook count 0 uses the byte as the address. FIRE stores base 0 and base 1 at that address. The low byte comes back on `uo[7:0]` and stays.
+`ui[7:0]` and `uio[7:0]` are the two sides of the input. Their difference is `uio` minus `ui`. A new difference is one computation step, and the outputs update from it. The tile clock only gives the flip-flops and the memory an edge. If the difference does not change, that edge does not produce a new result.
 
-Count selects the hold: 1, 4, 5, 8, 16, 33, 125, 434 incoming cycles.
+`ui[1]` is one of those input bits. It is not a power pin.
+
+## Protocols
+
+| `ui[4:3]` | What runs |
+| --- | --- |
+| `00` | UART, 8 data bits, no parity, 1 stop |
+| `01` | SPI, mode 0, 8 bits |
+| `10` | I2C, start, one byte, ACK, stop |
+| `11` | Manchester, JTAG, SWD, PS/2, USB low-speed, or one CAN bit, chosen by `ui[7:5]` |
+
+`ui[7:5]` is the bit time for UART, SPI, and I2C: 1, 4, 5, 8, 16, 33, 125, or 434 input steps. `ui[0]` starts the transfer. `ui[2]` is the serial input. `uio[7:0]` is the byte.
+
+## Memory
+
+Two `512×32` blocks, 4 KB. Protocol `11` and bit-time `000` make `uio` the address. Start stores the result. The low byte comes back on `uo[7:0]` and stays.
+
+## Lanes
+
+32 lanes. Lane *k* takes byte + *k* and returns a signature and a weight. A byte from another machine is still that byte. There is no fetch.
