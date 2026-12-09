@@ -6,6 +6,8 @@ Jane Street protocol-emulator ASIC. Tiny Tapeout, IHP CMOS5L, 6×4. Joshua Luke 
 
 This is the same entry as the clocked tile, timed a different way. The tile supply is already there. There is nothing to power on. The computation starts when the two input bytes are not the same as they were, and the outputs change from that.
 
+Tile: [gds-viewer](https://gds-viewer.tinytapeout.com/?pdk=ihp-sg13cmos5l&model=https://jlnuijens.github.io/ttihp-cpu-1-1-pd-walk/tinytapeout.oas)
+
 ## What moves it
 
 `ui[7:0]` is one side. `uio[7:0]` is the other. The difference is `uio` minus `ui`.
