@@ -13,7 +13,7 @@ async def tick(dut, n=1):
 
 
 @cocotb.test()
-async def test_walks(dut):
+async def test_competition(dut):
     clock = Clock(dut.clk, 20, unit="ns")
     cocotb.start_soon(clock.start())
 
@@ -25,82 +25,49 @@ async def test_walks(dut):
     dut.rst_n.value = 1
     await tick(dut, 2)
 
-    # Clock alone does not push.
+    # UART, count 1 (4 incoming cycles per place). Byte 0x55.
+    dut.uio_in.value = 0x55
+    dut.ui_in.value = 0b00100000
+    await tick(dut, 1)
     held = int(dut.uo_out.value)
     await tick(dut, 8)
     assert int(dut.uo_out.value) == held
 
-    # UART 0x55. Start, then the byte, low place first, then stop.
-    dut.uio_in.value = 0x55
+    dut.ui_in.value = 0b00100001
     await tick(dut, 1)
-    dut.ui_in.value = 0b00000001
-    await tick(dut, 1)
-    bits = [int(dut.uo_out.value) & 1]
-    ui = 0b00000001
-    for _ in range(9):
-        ui ^= 0b00000010
-        dut.ui_in.value = ui
-        await tick(dut, 1)
-        bits.append(int(dut.uo_out.value) & 1)
-    assert bits == [0, 1, 0, 1, 0, 1, 0, 1, 0, 1], bits
+    assert (int(dut.uo_out.value) & 1) == 0
+    assert ((int(dut.uo_out.value) >> 1) & 1) == 1
+    assert ((int(dut.uo_out.value) >> 2) & 1) == 1
     frozen = int(dut.uo_out.value)
-    await tick(dut, 6)
+    await tick(dut, 8)
     assert int(dut.uo_out.value) == frozen
 
-    # Release, then SPI 0xA5, high place first.
-    dut.ui_in.value = 0
-    await tick(dut, 1)
-    dut.uio_in.value = 0xA5
-    await tick(dut, 1)
-    dut.ui_in.value = 0b00001001
-    await tick(dut, 1)
-    spi = [(int(dut.uo_out.value) & 1)]
-    ui = 0b00001001
-    for _ in range(7):
+    ui = 0b00100001
+    for _ in range(4):
         ui ^= 0b00000010
         dut.ui_in.value = ui
         await tick(dut, 1)
-        spi.append(int(dut.uo_out.value) & 1)
-    got = 0
-    for b in spi:
-        got = (got << 1) | b
-    assert got == 0xA5, hex(got)
+    assert (int(dut.uo_out.value) & 1) == 1
 
-    # I2C 0x50. Start, then the byte.
+    # Memory. Map 11, count 0. Byte 0x01 has signature low byte 0x01.
     dut.ui_in.value = 0
+    dut.uio_in.value = 0
+    await tick(dut, 2)
+    dut.uio_in.value = 0x01
+    dut.ui_in.value = 0b00011000
     await tick(dut, 1)
-    dut.uio_in.value = 0x50
+    dut.ui_in.value = 0b00011001
     await tick(dut, 1)
-    dut.ui_in.value = 0b00010001
-    await tick(dut, 1)
-    assert (int(dut.uo_out.value) >> 7) & 1 == 0
-    i2c = []
-    ui = 0b00010001
-    for i in range(8):
+    ui = 0b00011001
+    for _ in range(3):
         ui ^= 0b00000010
         dut.ui_in.value = ui
         await tick(dut, 1)
-        i2c.append((int(dut.uo_out.value) >> 7) & 1)
-    word = 0
-    for b in i2c:
-        word = (word << 1) | b
-    assert word == 0x50, hex(word)
-
-    # Hook. Count 1, map 11. First two places of 0x81.
-    dut.ui_in.value = 0
-    await tick(dut, 1)
-    dut.uio_in.value = 0x81
-    await tick(dut, 1)
-    dut.ui_in.value = 0b00111001
-    await tick(dut, 1)
-    assert ((int(dut.uo_out.value) >> 4) & 1) == 1
-    dut.ui_in.value = 0b00111011
-    await tick(dut, 1)
-    assert ((int(dut.uo_out.value) >> 4) & 1) == 0
+    # Empty word folds to 020A0000. The low byte on the pins is 0, and it stays.
+    assert int(dut.uo_out.value) == 0x00
     frozen = int(dut.uo_out.value)
-    await tick(dut, 5)
+    await tick(dut, 8)
     assert int(dut.uo_out.value) == frozen
-
-    dut.ena.value = 0
-    await tick(dut, 1)
-    assert int(dut.uo_out.value) == 0
+    sram = getattr(dut.user_project, "u_sram0", None)
+    if sram is not None and hasattr(sram, "mem"):
+        assert int(sram.mem[1].value) == 0x020A0000

@@ -2,241 +2,335 @@
  * Copyright (c) 2026 Axiom 1 Technology, LLC
  * SPDX-License-Identifier: Apache-2.0
  *
- * ONE CPU 1.1 potential-difference walks.
- * The difference of the two incoming bytes is the cycle.
- * A template edge with no new difference does not push the held place.
- * No memory macro. The frame is the hold.
+ * Tiny Tapeout 6x4 — CPU 1.1 UART
+ * One oscillator. FIRE. Pads. Clock count is the range.
+ * UART / SPI / I2C walks. Stretch USB LS + 10 Mbit Manchester.
+ * 2 stacks, 32 bases. 16 pad/register sites. UART walk is one copy.
  */
 `default_nettype none
 
-module tt_um_jlnuijens_one11_pdwalk (
-    input  wire [7:0] ui_in,
-    output wire [7:0] uo_out,
-    input  wire [7:0] uio_in,
-    output wire [7:0] uio_out,
-    output wire [7:0] uio_oe,
-    input  wire       ena,
-    input  wire       clk,
-    input  wire       rst_n
+module tt_um_jlnuijens_one11_pdwalk #(
+  parameter N_BASES = 32
+) (
+  input  wire [7:0] ui_in,
+  output wire [7:0] uo_out,
+  input  wire [7:0] uio_in,
+  output wire [7:0] uio_out,
+  output wire [7:0] uio_oe,
+  input  wire       ena,
+  input  wire       clk,
+  input  wire       rst_n
 );
-  function automatic [8:0] wsum;
-    input [7:0] b;
-    integer i;
-    begin
-      wsum = 9'd0;
-      for (i = 0; i < 8; i = i + 1)
-        if (b[i]) wsum = wsum + (9'd1 << i);
-    end
-  endfunction
-
-  wire [7:0] pos = uio_in;
-  wire [7:0] neg = ui_in;
-  wire [8:0] pos_w = wsum(pos);
-  wire [8:0] neg_w = wsum(neg);
-  wire signed [9:0] diff = $signed({1'b0, pos_w}) - $signed({1'b0, neg_w});
-
-  reg signed [9:0] diff_h;
-  reg [7:0] ui_h;
-  reg [7:0] uio_h;
-
-  wire step = (diff != diff_h);
-  wire fire_now = ui_in[0] & ~ui_h[0];
-  wire [1:0] map = ui_in[4:3];
+  wire fire_pin = ui_in[0];
+  wire hot_pin  = ui_in[1];
+  wire line_in  = ui_in[2];
+  wire [1:0] map  = ui_in[4:3];
   wire [2:0] rsel = ui_in[7:5];
-  wire [7:0] byte_in = uio_in;
+  wire [31:0] seq = {24'd0, uio_in};
 
-  reg        busy;
-  reg        got;
-  reg        tx;
-  reg        mosi;
-  reg        sclk;
-  reg        csn;
-  reg        scl;
-  reg        sda_oe;
-  reg        sda_lvl;
-  reg        tck;
-  reg        tms;
-  reg        tdi;
-  reg        dp;
-  reg        dm;
-  reg [3:0]  phase;
-  reg [9:0]  frame;
-  reg [1:0]  kind;
-  reg [2:0]  hook;
-  reg        nrzi;
+  // The difference of the two incoming bytes is the cycle.
+  // A template edge with the same difference does not push.
+  wire signed [9:0] diff = $signed({1'b0, uio_in}) - $signed({1'b0, ui_in});
+  reg signed [9:0] diff_h;
+  wire step = (diff != diff_h);
+  always @(posedge clk or negedge rst_n) begin
+    if (!rst_n) diff_h <= 10'sd0;
+    else if (step) diff_h <= diff;
+  end
 
-  wire [7:0] base_b [0:31];
-  genvar k;
-  generate
-    for (k = 0; k < 32; k = k + 1) begin : bases
-      assign base_b[k] = pos + k[7:0];
-    end
-  endgenerate
+  reg fire_d;
+  always @(posedge clk or negedge rst_n) begin
+    if (!rst_n) fire_d <= 1'b0;
+    else if (step) fire_d <= fire_pin;
+  end
+  wire fire = fire_pin & ~fire_d;
+  wire hot  = hot_pin | ena;
 
-  wire [7:0] base_mix =
-      base_b[0]  ^ base_b[1]  ^ base_b[2]  ^ base_b[3]  ^
-      base_b[4]  ^ base_b[5]  ^ base_b[6]  ^ base_b[7]  ^
-      base_b[8]  ^ base_b[9]  ^ base_b[10] ^ base_b[11] ^
-      base_b[12] ^ base_b[13] ^ base_b[14] ^ base_b[15] ^
-      base_b[16] ^ base_b[17] ^ base_b[18] ^ base_b[19] ^
-      base_b[20] ^ base_b[21] ^ base_b[22] ^ base_b[23] ^
-      base_b[24] ^ base_b[25] ^ base_b[26] ^ base_b[27] ^
-      base_b[28] ^ base_b[29] ^ base_b[30] ^ base_b[31];
+  wire [15:0] cpb;
+  js_range u_range (.sel(rsel), .clks(cpb));
 
+  wire uart_f = fire & (map == 2'd0);
+  wire spi_f  = fire & (map == 2'd1);
+  wire i2c_f  = fire & (map == 2'd2);
+  wire tap_sel = (rsel == 3'd1) || (rsel == 3'd3) || (rsel == 3'd4) || (rsel == 3'd6);
+  wire on_tap = (map == 2'd3) && tap_sel;
+  wire line_f = fire & (map == 2'd3) & ~tap_sel;
+  wire tap_f  = fire & (map == 2'd3) & tap_sel;
+  wire [1:0] tap_kind =
+      (rsel == 3'd1) ? 2'd0 :
+      (rsel == 3'd3) ? 2'd1 :
+      (rsel == 3'd4) ? 2'd2 : 2'd3;
+
+  wire [31:0] s0 [0:N_BASES-1];
+  wire [31:0] s1 [0:N_BASES-1];
+  wire [31:0] sw [0:N_BASES-1];
+  wire [31:0] sl [0:N_BASES-1];
+  wire [31:0] ss [0:N_BASES-1];
+  wire [31:0] cc [0:N_BASES-1];
+  wire [1:0]  st [0:N_BASES-1];
+  wire [31:0] px [0:N_BASES-1];
+
+  wire        uart_tx, uart_busy, uart_rxb, uart_got;
+  wire [31:0] r15_ones;
+  wire [7:0]  uart_byte;
+
+  js_uart_fire u_uart (
+    .clk      (clk),
+    .step     (step),
+    .rst_n    (rst_n),
+    .fire     (uart_f),
+    .seq      (seq),
+    .clks     (cpb),
+    .rx       (map == 2'd0 ? line_in : 1'b1),
+    .tx       (uart_tx),
+    .r15      (r15_ones),
+    .tx_busy  (uart_busy),
+    .rx_byte  (uart_byte),
+    .rx_busy  (uart_rxb),
+    .rx_got   (uart_got)
+  );
+
+  wire spi_mosi, spi_sclk, spi_csn, spi_busy, spi_got;
+  wire [7:0] spi_byte;
+  js_spi_fire u_spi (
+    .clk     (clk),
+    .step    (step),
+    .rst_n   (rst_n),
+    .fire    (spi_f),
+    .seq     (uio_in),
+    .clks    (cpb),
+    .miso    (line_in),
+    .mosi    (spi_mosi),
+    .sclk    (spi_sclk),
+    .csn     (spi_csn),
+    .busy    (spi_busy),
+    .rx_byte (spi_byte),
+    .rx_got  (spi_got)
+  );
+
+  wire i2c_scl, i2c_oe, i2c_sda, i2c_busy, i2c_ack, i2c_got;
+  js_i2c_fire u_i2c (
+    .clk     (clk),
+    .step    (step),
+    .rst_n   (rst_n),
+    .fire    (i2c_f),
+    .seq     (uio_in),
+    .clks    (cpb),
+    .sda_in  (uio_in[0]),
+    .scl     (i2c_scl),
+    .sda_oe  (i2c_oe),
+    .sda_out (i2c_sda),
+    .busy    (i2c_busy),
+    .ack     (i2c_ack),
+    .rx_got  (i2c_got)
+  );
+
+  wire line_dm, line_dp, line_busy;
+  js_line_fire u_line (
+    .clk       (clk),
+    .step      (step),
+    .rst_n     (rst_n),
+    .fire      (line_f),
+    .seq       (uio_in),
+    .clks      (cpb),
+    .usb_n_eth ((rsel == 3'd5) || (rsel == 3'd7)),
+    .dm        (line_dm),
+    .dp        (line_dp),
+    .busy      (line_busy)
+  );
+
+  wire tap_tck, tap_tms, tap_tdi, tap_dio, tap_oe, tap_clk_od, tap_clk_oe, tap_can, tap_busy, tap_got;
+  wire [7:0] tap_rx;
+  js_tap_fire u_tap (
+    .clk    (clk),
+    .step   (step),
+    .rst_n  (rst_n),
+    .fire   (tap_f),
+    .seq    (uio_in),
+    .clks   (cpb),
+    .kind   (tap_kind),
+    .din    (line_in),
+    .tck    (tap_tck),
+    .tms    (tap_tms),
+    .tdi    (tap_tdi),
+    .dio    (tap_dio),
+    .dio_oe (tap_oe),
+    .clk_od (tap_clk_od),
+    .clk_oe (tap_clk_oe),
+    .can_tx (tap_can),
+    .rx_byte(tap_rx),
+    .rx_got (tap_got),
+    .busy   (tap_busy)
+  );
+
+  wire [7:0] rx_byte =
+      (map == 2'd1) ? spi_byte :
+      on_tap ? tap_rx :
+      uart_byte;
+  wire got = uart_got | spi_got | i2c_got | tap_got;
+  wire busy = uart_busy | spi_busy | i2c_busy | line_busy | tap_busy | uart_rxb;
+
+  reg got_d;
+  always @(posedge clk or negedge rst_n) begin
+    if (!rst_n) got_d <= 1'b0;
+    else if (step) got_d <= got;
+  end
+  wire rx_strobe = got & ~got_d;
+
+  wire mem_face = (map == 2'd3) && (rsel == 3'd0);
+  // The pins pick the address. It stays there. FIRE writes the result next cycle.
+  reg [8:0] addr_q;
+  reg       wr_pend;
   always @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      diff_h  <= 10'sd0;
-      ui_h    <= 8'd0;
-      uio_h   <= 8'd0;
-      busy    <= 1'b0;
-      got     <= 1'b0;
-      tx      <= 1'b1;
-      mosi    <= 1'b0;
-      sclk    <= 1'b0;
-      csn     <= 1'b1;
-      scl     <= 1'b1;
-      sda_oe  <= 1'b0;
-      sda_lvl <= 1'b1;
-      tck     <= 1'b0;
-      tms     <= 1'b0;
-      tdi     <= 1'b0;
-      dp      <= 1'b0;
-      dm      <= 1'b1;
-      phase   <= 4'd0;
-      frame   <= 10'h3FF;
-      kind    <= 2'd0;
-      hook    <= 3'd0;
-      nrzi    <= 1'b1;
+      addr_q  <= 9'd0;
+      wr_pend <= 1'b0;
     end else if (step) begin
-      diff_h <= diff;
-      ui_h   <= ui_in;
-      uio_h  <= uio_in;
-      if (fire_now && !busy) begin
-        got   <= 1'b0;
-        busy  <= 1'b1;
-        phase <= 4'd0;
-        kind  <= map;
-        hook  <= rsel;
-        case (map)
-          2'd0: begin
-            frame <= {1'b1, byte_in, 1'b0};
-            tx    <= 1'b0;
-          end
-          2'd1: begin
-            frame <= {2'b00, byte_in};
-            csn   <= 1'b0;
-            sclk  <= 1'b1;
-            mosi  <= byte_in[7];
-          end
-          2'd2: begin
-            frame   <= {2'b00, byte_in};
-            scl     <= 1'b1;
-            sda_oe  <= 1'b1;
-            sda_lvl <= 1'b0;
-          end
-          default: begin
-            frame <= {2'b00, byte_in};
-            tdi   <= byte_in[0];
-            tck   <= 1'b1;
-            tms   <= 1'b0;
-            dp    <= byte_in[0];
-            dm    <= ~byte_in[0];
-            nrzi  <= byte_in[0] ? nrzi : ~nrzi;
-          end
-        endcase
-      end else if (busy) begin
-        case (kind)
-          2'd0: begin
-            if (phase == 4'd9) begin
-              tx    <= 1'b1;
-              busy  <= 1'b0;
-              phase <= 4'd0;
-            end else if (phase == 4'd8) begin
-              tx    <= frame[9];
-              got   <= 1'b1;
-              phase <= 4'd9;
-            end else begin
-              tx    <= frame[phase + 4'd1];
-              phase <= phase + 4'd1;
-            end
-          end
-          2'd1: begin
-            if (phase == 4'd7) begin
-              csn   <= 1'b1;
-              sclk  <= 1'b0;
-              busy  <= 1'b0;
-              phase <= 4'd0;
-            end else if (phase == 4'd6) begin
-              mosi  <= frame[0];
-              sclk  <= 1'b1;
-              got   <= 1'b1;
-              phase <= 4'd7;
-            end else begin
-              mosi  <= frame[6 - phase];
-              sclk  <= 1'b1;
-              phase <= phase + 4'd1;
-            end
-          end
-          2'd2: begin
-            if (phase == 4'd8) begin
-              sda_oe  <= 1'b0;
-              sda_lvl <= 1'b1;
-              scl     <= 1'b1;
-              busy    <= 1'b0;
-              phase   <= 4'd0;
-            end else begin
-              sda_oe  <= 1'b1;
-              sda_lvl <= frame[7 - phase];
-              scl     <= 1'b1;
-              if (phase == 4'd7) got <= 1'b1;
-              phase   <= phase + 4'd1;
-            end
-          end
-          default: begin
-            if (phase == 4'd7) begin
-              busy  <= 1'b0;
-              got   <= 1'b1;
-              tck   <= 1'b0;
-              tms   <= 1'b1;
-              phase <= 4'd0;
-            end else begin
-              phase <= phase + 4'd1;
-              tdi   <= frame[phase + 4'd1];
-              tck   <= 1'b1;
-              tms   <= 1'b0;
-              dp    <= frame[phase + 4'd1];
-              dm    <= ~frame[phase + 4'd1];
-              if (hook == 3'd5 || hook == 3'd7)
-                nrzi <= frame[phase + 4'd1] ? nrzi : ~nrzi;
-            end
-          end
-        endcase
-      end
+      wr_pend <= mem_face & fire;
+      if (mem_face && !fire) addr_q <= {1'b0, uio_in};
     end
   end
 
-  wire uart_on = busy && (kind == 2'd0);
-  wire spi_on  = busy && (kind == 2'd1);
-  wire i2c_on  = busy && (kind == 2'd2);
-  wire hook_on = busy && (kind == 2'd3);
-  wire usb_on  = hook_on && ((hook == 3'd5) || (hook == 3'd7));
+  genvar k;
+  generate
+    for (k = 0; k < N_BASES; k = k + 1) begin : bases
+      wire [31:0] seq_k =
+          (mem_face && !wr_pend && (k == 0)) ? dout0 :
+          (mem_face && !wr_pend && (k == 1)) ? dout1 :
+          (seq + k);
+      one_cpu11 #(.LANE(k)) u_cpu (
+        .clk       (clk),
+    .step      (step),
+        .rst_n     (rst_n),
+        .run_hot   (hot),
+        .fire      (fire),
+        .seq       (seq_k),
+        .rx_strobe (rx_strobe),
+        .rx_data   (rx_byte),
+        .sig0      (s0[k]),
+        .sig1      (s1[k]),
+        .wt        (sw[k]),
+        .last_seq  (sl[k]),
+        .stride    (ss[k]),
+        .cyc_o     (cc[k]),
+        .status    (st[k]),
+        .pad_xor   (px[k])
+      );
+    end
+  endgenerate
 
-  wire [7:0] walk_out = {
-    usb_on ? nrzi : (hook_on ? dp : (i2c_on ? sda_lvl : diff[7])),
-    hook_on ? tms : (spi_on ? csn : (i2c_on ? scl : diff[6])),
-    hook_on ? tck : (spi_on ? sclk : diff[5]),
-    (spi_on || hook_on) ? (spi_on ? mosi : tdi) : (i2c_on ? sda_oe : diff[4]),
-    got,
-    ena,
-    busy,
-    uart_on ? tx : (spi_on ? mosi : diff[0])
-  };
+  // Pairwise mix. Same XOR as a chain, five deep instead of 32.
+  wire [7:0]  w0 [0:31];
+  wire        c0 [0:31];
+  wire [31:0] p0 [0:31];
+  wire [7:0]  w1 [0:15];
+  wire        c1 [0:15];
+  wire [31:0] p1 [0:15];
+  wire [7:0]  w2 [0:7];
+  wire        c2 [0:7];
+  wire [31:0] p2 [0:7];
+  wire [7:0]  w3 [0:3];
+  wire        c3 [0:3];
+  wire [31:0] p3 [0:3];
+  wire [7:0]  w4 [0:1];
+  wire        c4 [0:1];
+  wire [31:0] p4 [0:1];
+  wire [7:0]  wt_all;
+  wire        cy_all;
+  wire [31:0] px_all;
 
-  assign uo_out  = (ena && rst_n) ? walk_out : 8'd0;
-  assign uio_out = (ena && rst_n) ? base_mix : 8'd0;
-  assign uio_oe  = 8'h00;
+  genvar m;
+  generate
+    for (m = 0; m < 32; m = m + 1) begin : lv0
+      assign w0[m] = sw[m][7:0];
+      assign c0[m] = cc[m][16];
+      assign p0[m] = px[m];
+    end
+    for (m = 0; m < 16; m = m + 1) begin : lv1
+      assign w1[m] = w0[2*m] ^ w0[2*m+1];
+      assign c1[m] = c0[2*m] ^ c0[2*m+1];
+      assign p1[m] = p0[2*m] ^ p0[2*m+1];
+    end
+    for (m = 0; m < 8; m = m + 1) begin : lv2
+      assign w2[m] = w1[2*m] ^ w1[2*m+1];
+      assign c2[m] = c1[2*m] ^ c1[2*m+1];
+      assign p2[m] = p1[2*m] ^ p1[2*m+1];
+    end
+    for (m = 0; m < 4; m = m + 1) begin : lv3
+      assign w3[m] = w2[2*m] ^ w2[2*m+1];
+      assign c3[m] = c2[2*m] ^ c2[2*m+1];
+      assign p3[m] = p2[2*m] ^ p2[2*m+1];
+    end
+    for (m = 0; m < 2; m = m + 1) begin : lv4
+      assign w4[m] = w3[2*m] ^ w3[2*m+1];
+      assign c4[m] = c3[2*m] ^ c3[2*m+1];
+      assign p4[m] = p3[2*m] ^ p3[2*m+1];
+    end
+  endgenerate
+  assign wt_all = w4[0] ^ w4[1];
+  assign cy_all = c4[0] ^ c4[1];
+  assign px_all = p4[0] ^ p4[1];
 
-  wire _unused = &{dm, sda_oe, 1'b0};
+  // Two 512x32 macros. The address is the byte on uio, not the clock.
+  // Read is the input. FIRE stores the result at that address. It stays until written again.
+  wire        mem_on   = rst_n & (mem_face | wr_pend);
+  wire        mem_wr   = wr_pend & step;
+  wire [8:0]  mem_addr = addr_q;
+  wire [31:0] mem_bm   = 32'hffffffff;
+  wire [31:0] dout0, dout1;
+  RM_IHPSG13_1P_512x32_c2_bm_bist u_sram0 (
+    .A_CLK(clk), .A_MEN(mem_on), .A_WEN(mem_wr), .A_REN(~mem_wr),
+    .A_ADDR(mem_addr), .A_DIN(s0[0]), .A_DLY(1'b1), .A_DOUT(dout0), .A_BM(mem_bm),
+    .A_BIST_CLK(1'b0), .A_BIST_EN(1'b0), .A_BIST_MEN(1'b0), .A_BIST_WEN(1'b0),
+    .A_BIST_REN(1'b0), .A_BIST_ADDR(9'd0), .A_BIST_DIN(32'd0), .A_BIST_BM(32'd0)
+  );
+  RM_IHPSG13_1P_512x32_c2_bm_bist u_sram1 (
+    .A_CLK(clk), .A_MEN(mem_on), .A_WEN(mem_wr), .A_REN(~mem_wr),
+    .A_ADDR(mem_addr), .A_DIN(s0[1]), .A_DLY(1'b1), .A_DOUT(dout1), .A_BM(mem_bm),
+    .A_BIST_CLK(1'b0), .A_BIST_EN(1'b0), .A_BIST_MEN(1'b0), .A_BIST_WEN(1'b0),
+    .A_BIST_REN(1'b0), .A_BIST_ADDR(9'd0), .A_BIST_DIN(32'd0), .A_BIST_BM(32'd0)
+  );
+  reg [31:0] mem_q;
+  always @(posedge clk or negedge rst_n) begin
+    if (!rst_n) mem_q <= 32'd0;
+    else if (step) mem_q <= dout0;
+  end
+
+  // Eight bits of the mix. One nibble per rise. The clock is not data,
+  // so the clock tree still builds.
+  wire [3:0] face_rise = {wt_all[3] ^ px_all[0] ^ cy_all, wt_all[2:0]};
+  wire [3:0] face_fall = wt_all[7:4];
+  reg        face_ph;
+  reg  [3:0] face;
+  always @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      face_ph <= 1'b0;
+      face    <= 4'd0;
+    end else if (step) begin
+      face_ph <= ~face_ph;
+      face    <= face_ph ? face_fall : face_rise;
+    end
+  end
+
+  wire [7:0] uo_walk;
+  assign uo_walk[0] = (map == 2'd0) ? uart_tx :
+                     (on_tap && (tap_kind == 2'd3)) ? tap_can :
+                     (map == 2'd3 && !on_tap) ? line_dm : 1'b1;
+  assign uo_walk[1] = busy;
+  assign uo_walk[2] = (r15_ones == 32'h4F4E4553);
+  assign uo_walk[3] = (map == 2'd2) ? (got | ~i2c_ack) : (got | uart_rxb);
+  assign uo_walk[4] = (map == 2'd1) ? spi_mosi :
+                     (map == 2'd2) ? i2c_scl :
+                     (on_tap && (tap_kind == 2'd0)) ? tap_tdi : face[0];
+  assign uo_walk[5] = (map == 2'd1) ? spi_sclk :
+                     (on_tap && (tap_kind == 2'd0 || tap_kind == 2'd1)) ? tap_tck : face[1];
+  assign uo_walk[6] = (map == 2'd1) ? spi_csn :
+                     (on_tap && (tap_kind == 2'd0)) ? tap_tms : face[2];
+  assign uo_walk[7] = (map == 2'd3 && !on_tap) ? line_dp : face[3];
+  assign uo_out = mem_face ? mem_q[7:0] : uo_walk;
+
+  assign uio_out = {6'd0, tap_clk_od, (map == 2'd2) ? i2c_sda : tap_dio};
+  assign uio_oe  = {6'd0, on_tap & tap_clk_oe, ((map == 2'd2) & i2c_oe) | (on_tap & tap_oe)};
+
+  wire _unused = &{ena, s0[0], s1[0], sl[0], ss[0], st[0], i2c_ack, 1'b0};
 endmodule
-
-`default_nettype wire
