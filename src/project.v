@@ -177,27 +177,10 @@ module tt_um_jlnuijens_one11_pdwalk #(
   end
   wire rx_strobe = got & ~got_d;
 
-  wire mem_face = (map == 2'd3) && (rsel == 3'd0);
-  // The pins pick the address. It stays there. FIRE writes the result next cycle.
-  reg [8:0] addr_q;
-  reg       wr_pend;
-  always @(posedge clk or negedge rst_n) begin
-    if (!rst_n) begin
-      addr_q  <= 9'd0;
-      wr_pend <= 1'b0;
-    end else if (step) begin
-      wr_pend <= mem_face & fire;
-      if (mem_face && !fire) addr_q <= {1'b0, uio_in};
-    end
-  end
-
   genvar k;
   generate
     for (k = 0; k < N_BASES; k = k + 1) begin : bases
-      wire [31:0] seq_k =
-          (mem_face && !wr_pend && (k == 0)) ? dout0 :
-          (mem_face && !wr_pend && (k == 1)) ? dout1 :
-          (seq + k);
+      wire [31:0] seq_k = seq + k;
       one_cpu11 #(.LANE(k)) u_cpu (
         .clk       (clk),
     .step      (step),
@@ -271,31 +254,6 @@ module tt_um_jlnuijens_one11_pdwalk #(
   assign cy_all = c4[0] ^ c4[1];
   assign px_all = p4[0] ^ p4[1];
 
-  // Two 512x32 macros. The address is the byte on uio, not the clock.
-  // Read is the input. FIRE stores the result at that address. It stays until written again.
-  wire        mem_on   = rst_n & (mem_face | wr_pend);
-  wire        mem_wr   = wr_pend & step;
-  wire [8:0]  mem_addr = addr_q;
-  wire [31:0] mem_bm   = 32'hffffffff;
-  wire [31:0] dout0, dout1;
-  RM_IHPSG13_1P_512x32_c2_bm_bist u_sram0 (
-    .A_CLK(clk), .A_MEN(mem_on), .A_WEN(mem_wr), .A_REN(~mem_wr),
-    .A_ADDR(mem_addr), .A_DIN(s0[0]), .A_DLY(1'b1), .A_DOUT(dout0), .A_BM(mem_bm),
-    .A_BIST_CLK(1'b0), .A_BIST_EN(1'b0), .A_BIST_MEN(1'b0), .A_BIST_WEN(1'b0),
-    .A_BIST_REN(1'b0), .A_BIST_ADDR(9'd0), .A_BIST_DIN(32'd0), .A_BIST_BM(32'd0)
-  );
-  RM_IHPSG13_1P_512x32_c2_bm_bist u_sram1 (
-    .A_CLK(clk), .A_MEN(mem_on), .A_WEN(mem_wr), .A_REN(~mem_wr),
-    .A_ADDR(mem_addr), .A_DIN(s0[1]), .A_DLY(1'b1), .A_DOUT(dout1), .A_BM(mem_bm),
-    .A_BIST_CLK(1'b0), .A_BIST_EN(1'b0), .A_BIST_MEN(1'b0), .A_BIST_WEN(1'b0),
-    .A_BIST_REN(1'b0), .A_BIST_ADDR(9'd0), .A_BIST_DIN(32'd0), .A_BIST_BM(32'd0)
-  );
-  reg [31:0] mem_q;
-  always @(posedge clk or negedge rst_n) begin
-    if (!rst_n) mem_q <= 32'd0;
-    else if (step) mem_q <= dout0;
-  end
-
   // Eight bits of the mix. One nibble per rise. The clock is not data,
   // so the clock tree still builds.
   wire [3:0] face_rise = {wt_all[3] ^ px_all[0] ^ cy_all, wt_all[2:0]};
@@ -327,7 +285,7 @@ module tt_um_jlnuijens_one11_pdwalk #(
   assign uo_walk[6] = (map == 2'd1) ? spi_csn :
                      (on_tap && (tap_kind == 2'd0)) ? tap_tms : face[2];
   assign uo_walk[7] = (map == 2'd3 && !on_tap) ? line_dp : face[3];
-  assign uo_out = mem_face ? mem_q[7:0] : uo_walk;
+  assign uo_out = uo_walk;
 
   assign uio_out = {6'd0, tap_clk_od, (map == 2'd2) ? i2c_sda : tap_dio};
   assign uio_oe  = {6'd0, on_tap & tap_clk_oe, ((map == 2'd2) & i2c_oe) | (on_tap & tap_oe)};

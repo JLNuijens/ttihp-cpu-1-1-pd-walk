@@ -4,7 +4,7 @@ project:
   title:        "CPU 1.1 difference"
   author:       "Joshua Luke Nuijens / Axiom 1 Technology, LLC"
   discord:      ""
-  description:  "Jane Street protocol emulator. Same walks and two 512x32 SRAMs. The incoming difference is the cycle."
+  description:  "Jane Street protocol emulator. The incoming difference is the cycle. No SRAM."
   language:     "Verilog"
   clock_hz:     50000000
   tiles:        "6x4"
@@ -18,7 +18,6 @@ project:
     - "js_i2c_fire.v"
     - "js_line_fire.v"
     - "js_tap_fire.v"
-    - "sram_512x32.v"
 
 pinout:
   ui[0]: "FIRE"

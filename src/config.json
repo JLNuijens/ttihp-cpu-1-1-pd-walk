@@ -1,9 +1,6 @@
 {
   "meta": {
-    "flow": "Classic",
-    "substituting_steps": {
-      "+OpenROAD.GeneratePDN": "Project.ExtendPowerStripes"
-    }
+    "flow": "Classic"
   },
 
 
@@ -78,44 +75,10 @@
 
   "//": "Don't generate power rings",
   "FP_PDN_MULTILAYER": 0,
-  "PDN_CFG": "dir::pdn_cfg.tcl",
 
   "//": "MAGIC_DEF_LABELS may cause issues with LVS",
   "MAGIC_DEF_LABELS": 0,
 
   "//": "Only export pin area in LEF (without any connected nets)",
-  "MAGIC_WRITE_LEF_PINONLY": 1,
-
-  "MACROS": {
-    "RM_IHPSG13_1P_512x32_c2_bm_bist": {
-      "gds": ["pdk_dir::libs.ref/sg13cmos5l_sram/gds/RM_IHPSG13_1P_512x32_c2_bm_bist.gds"],
-      "lef": ["pdk_dir::libs.ref/sg13cmos5l_sram/lef/RM_IHPSG13_1P_512x32_c2_bm_bist.lef"],
-      "spice": ["pdk_dir::libs.ref/sg13cmos5l_sram/cdl/RM_IHPSG13_1P_512x32_c2_bm_bist.cdl"],
-      "nl": [],
-      "spef": {},
-      "lib": {
-        "nom_typ_1p20V_25C": ["pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_512x32_c2_bm_bist_typ_1p20V_25C.lib"],
-        "nom_fast_1p32V_m40C": ["pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_512x32_c2_bm_bist_fast_1p32V_m55C.lib"],
-        "nom_slow_1p08V_125C": ["pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_512x32_c2_bm_bist_slow_1p08V_125C.lib"]
-      },
-      "instances": {
-        "u_sram0": {"location": [3.36, 3.78], "orientation": "FS"},
-        "u_sram1": {"location": [3.36, 340.2], "orientation": "N"}
-      }
-    }
-  },
-  "PDN_MACRO_CONNECTIONS": [
-    "u_sram0 VPWR VGND VDD! VSS!",
-    "u_sram0 VPWR VGND VDDARRAY! VSS!",
-    "u_sram1 VPWR VGND VDD! VSS!",
-    "u_sram1 VPWR VGND VDDARRAY! VSS!"
-  ],
-  "ROUTING_OBSTRUCTIONS": [
-    "Metal2 3.36 3.78 420.00 195.12",
-    "Metal3 3.36 3.78 420.00 195.12",
-    "Metal4 3.36 3.78 420.00 195.12",
-    "Metal2 3.36 340.2 420.00 531.54",
-    "Metal3 3.36 340.2 420.00 531.54",
-    "Metal4 3.36 340.2 420.00 531.54"
-  ]
+  "MAGIC_WRITE_LEF_PINONLY": 1
 }

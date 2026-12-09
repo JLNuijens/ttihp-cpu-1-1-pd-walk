@@ -4,7 +4,7 @@ Jane Street protocol emulator. 6×4 tile. The supply is the tile supply. Nothing
 
 ## The step
 
-`ui[7:0]` and `uio[7:0]` are the two sides of the input. Their difference is `uio` minus `ui`. A new difference is one computation step, and the outputs update from it. The tile clock only gives the flip-flops and the memory an edge. If the difference does not change, that edge does not produce a new result.
+`ui[7:0]` and `uio[7:0]` are the two sides of the input. Their difference is `uio` minus `ui`. A new difference is one computation step, and the outputs update from it. The tile clock only gives the flip-flops an edge. If the difference does not change, that edge does not produce a new result.
 
 `ui[1]` is one of those input bits. It is not a power pin.
 
@@ -21,7 +21,11 @@ Jane Street protocol emulator. 6×4 tile. The supply is the tile supply. Nothing
 
 ## Memory
 
-Two `512×32` blocks, 4 KB. Protocol `11` and bit-time `000` make `uio` the address. Start stores the result. The low byte comes back on `uo[7:0]` and stays.
+This design does not have SRAM.
+
+The foundry SRAM needs a supply that stays up while it holds a word. That supply is the continuous oscillation on the preloaded tile. The memory is there. This tile does not provide that supply.
+
+If another memory could take the input as its write, it would store the last cycle of the potential difference: `uio` minus `ui`, from the step that just changed. This tile does not have that memory.
 
 ## Lanes
 

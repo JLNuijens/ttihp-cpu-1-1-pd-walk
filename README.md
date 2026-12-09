@@ -12,7 +12,7 @@ Tile: [gds-viewer](https://gds-viewer.tinytapeout.com/?pdk=ihp-sg13cmos5l&model=
 
 `ui[7:0]` is one side. `uio[7:0]` is the other. The difference is `uio` minus `ui`.
 
-One new difference is one step. The selected protocol, the 32 lanes, and a memory write all move on that step. If the inputs stay where they are, more clock edges do not move them. The clock is only the edge the flip-flops and the foundry memory need. It is not the input, and it is not a power switch.
+One new difference is one step. The selected protocol and the 32 lanes move on that step. If the inputs stay where they are, more clock edges do not move them. The clock is only the edge the flip-flops need. It is not the input, and it is not a power switch.
 
 `ui[1]` is not power. The shuttle already powers the tile, and the tile select is already on.
 
@@ -22,7 +22,7 @@ One new difference is one step. The selected protocol, the 32 lanes, and a memor
 | --- | --- | --- |
 | `ui[4:3]` | protocol | `00` UART 8N1, `01` SPI mode 0, `10` I2C, `11` the other line types |
 | `ui[7:5]` | bit time | how many input steps one bit is held. See the table. |
-| `uio[7:0]` | data | the byte to send. On protocol `11` and bit-time `000`, this byte is the memory address instead. |
+| `uio[7:0]` | data | the byte to send |
 | `ui[2]` | serial in | UART RX, SPI MISO, JTAG TDO. Leave it high when nothing is coming in. |
 | `ui[0]` | start | raise it for one step. That starts the transfer. |
 | `ui[1]` | input | part of the difference. Changing it is a step. It does not turn the chip on. |
@@ -58,7 +58,11 @@ Thirty-two lanes take the same byte. Lane *k* uses byte + *k*. The result is a s
 
 ## Memory
 
-Two foundry `512×32` blocks. 4 KB. On protocol `11` and bit-time `000`, the byte on `uio` is the address. A start stores the lane result at that address. The low byte is on `uo[7:0]`. It stays until that address is written again.
+This design does not have SRAM.
+
+The foundry SRAM needs a supply that stays up the whole time it holds a word. That supply is the continuous oscillation on the preloaded tile, [ttihp-cpu-1-1-uart](https://github.com/JLNuijens/ttihp-cpu-1-1-uart). The memory is on that tile. This tile does not provide that supply, so the memory is not here.
+
+If a memory were available that could be written from the input, it would store the last cycle of the potential difference. The two input bytes change, that difference is the cycle, and the memory would keep that last difference. This tile does not have that memory either.
 
 ## How a transfer runs
 
