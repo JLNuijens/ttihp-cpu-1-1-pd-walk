@@ -1,0 +1,40 @@
+# Potential-difference walks. Separate from the 1x1 collapse and the clocked UART.
+project:
+  title:        "CPU 1.1 difference walks"
+  author:       "Joshua Luke Nuijens / Axiom 1 Technology, LLC"
+  discord:      ""
+  description:  "Incoming difference is the cycle. UART, SPI, I2C, and the hook. No SRAM macro."
+  language:     "Verilog"
+  clock_hz:     50000000
+  tiles:        "1x1"
+  top_module:   "tt_um_jlnuijens_one11_pdwalk"
+  source_files:
+    - "project.v"
+
+pinout:
+  ui[0]: "FIRE / weight 1"
+  ui[1]: "HOT / weight 2"
+  ui[2]: "weight 4"
+  ui[3]: "MAP0 / weight 8"
+  ui[4]: "MAP1 / weight 16"
+  ui[5]: "COUNT0 / weight 32"
+  ui[6]: "COUNT1 / weight 64"
+  ui[7]: "COUNT2 / weight 128"
+  uo[0]: "TX / MOSI"
+  uo[1]: "BUSY"
+  uo[2]: "ENA"
+  uo[3]: "GOT"
+  uo[4]: "MOSI / TDI / SDA"
+  uo[5]: "SCLK / TCK"
+  uo[6]: "CS / TMS / SCL"
+  uo[7]: "SDA / DP"
+  uio[0]: "BYTE 1"
+  uio[1]: "BYTE 2"
+  uio[2]: "BYTE 4"
+  uio[3]: "BYTE 8"
+  uio[4]: "BYTE 16"
+  uio[5]: "BYTE 32"
+  uio[6]: "BYTE 64"
+  uio[7]: "BYTE 128"
+
+yaml_version: 6

@@ -1,0 +1,52 @@
+name: test
+on:
+  push:
+    paths-ignore:
+      - 'README.md'
+      - 'docs/**'
+      - '.github/workflows/gds.yaml'
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Install iverilog
+        shell: bash
+        run: sudo apt-get update && sudo apt-get install -y iverilog
+
+      - name: Setup python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - name: Install Python packages
+        shell: bash
+        run: pip install -r test/requirements.txt
+
+      - name: Run tests
+        run: |
+          cd test
+          make clean
+          make
+          python -c "import xml.etree.ElementTree as ET,sys; r=ET.parse('results.xml').getroot(); bad=[s for s in r.iter('testsuite') if int(s.get('failures','0')) or int(s.get('errors','0'))]; sys.exit(1 if bad else 0)"
+
+      - name: Test Summary
+        uses: test-summary/action@v2.4
+        with:
+          paths: "test/results.xml"
+        if: always()
+
+      - name: upload waveform and test results
+        if: success() || failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results
+          path: |
+            test/tb.fst
+            test/results.xml
+            test/output/*
