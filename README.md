@@ -4,30 +4,26 @@
 
 Jane Street protocol-emulator ASIC. Tiny Tapeout, IHP CMOS5L, 6×4. Joshua Luke Nuijens, Axiom 1 Technology.
 
-This is the same entry as the clocked tile, timed a different way. The tile supply is already there. There is nothing to power on. The computation starts when the two input bytes are not the same as they were, and the outputs change from that.
+This is the same entry as the clocked tile, timed by the input difference. The tile supply is already there. There is nothing to power on.
+
+A walk is one cycle of the input code. The oscillation, in hertz, is what carries that code. `ui[7:0]` is one side. `uio[7:0]` is the other. The difference is `uio` minus `ui`. One new difference is one walk. If the inputs stay where they are, the walk does not move. The 50 MHz clock is the edge the flip-flops use. It is not the code, and it is not a power switch. `ui[1]` is one of the input bits. Changing it is a walk. It does not turn the chip on.
 
 Tile: [gds-viewer](https://gds-viewer.tinytapeout.com/?pdk=ihp-sg13cmos5l&model=https://jlnuijens.github.io/ttihp-cpu-1-1-pd-walk/tinytapeout.oas)
 
 ## What moves it
 
-`ui[7:0]` is one side. `uio[7:0]` is the other. The difference is `uio` minus `ui`.
+The walk is the cycle. The pins pick which code that cycle carries.
 
-One new difference is one step. The selected protocol and the 32 lanes move on that step. If the inputs stay where they are, more clock edges do not move them. The clock is only the edge the flip-flops need. It is not the input, and it is not a power switch.
+| Pins | What you set |
+| --- | --- |
+| `ui[4:3]` | `00` UART 8N1, `01` SPI mode 0, `10` I2C, `11` the other line types |
+| `ui[7:5]` | how many walks one bit is held. See the table. |
+| `uio[7:0]` | the byte. This is the code in the walk. |
+| `ui[2]` | serial in. UART RX, SPI MISO, JTAG TDO. Leave it high when nothing is coming in. |
+| `ui[0]` | start. Raise it for one walk. |
+| `ui[1]` | part of the difference. A change of this pin is a walk. |
 
-`ui[1]` is not power. The shuttle already powers the tile, and the tile select is already on.
-
-## What you set
-
-| Pins | Standard name | What you do |
-| --- | --- | --- |
-| `ui[4:3]` | protocol | `00` UART 8N1, `01` SPI mode 0, `10` I2C, `11` the other line types |
-| `ui[7:5]` | bit time | how many input steps one bit is held. See the table. |
-| `uio[7:0]` | data | the byte to send |
-| `ui[2]` | serial in | UART RX, SPI MISO, JTAG TDO. Leave it high when nothing is coming in. |
-| `ui[0]` | start | raise it for one step. That starts the transfer. |
-| `ui[1]` | input | part of the difference. Changing it is a step. It does not turn the chip on. |
-
-| Bit time `ui[7:5]` | Steps one bit is held | Rate, if each step is one 50 MHz edge |
+| Bit time `ui[7:5]` | Walks one bit is held | Rate, if each walk is one 50 MHz edge |
 | --- | --- | --- |
 | `000` | 1, both halves | 100 Mbit/s |
 | `001` | 4 | 12.5 Mbit/s |
@@ -38,7 +34,7 @@ One new difference is one step. The selected protocol and the 32 lanes move on t
 | `110` | 125 | 400 kbit/s |
 | `111` | 434 | 115200 bit/s |
 
-On protocol `11`, the same three pins pick the line type instead of only the bit time: Manchester, JTAG, SWD, PS/2, USB low-speed, or one CAN bit.
+On `11`, those three pins pick the line the walk carries: Manchester, JTAG, SWD, PS/2, USB low-speed, or one CAN bit.
 
 ## What comes out
 
@@ -58,18 +54,22 @@ Thirty-two lanes take the same byte. Lane *k* uses byte + *k*. The result is a s
 
 ## Memory
 
-This design does not have SRAM.
+This tile does not have SRAM. The other version does: [ttihp-cpu-1-1-uart](https://github.com/JLNuijens/ttihp-cpu-1-1-uart).
 
-The foundry SRAM needs a supply that stays up the whole time it holds a word. That supply is the continuous oscillation on the preloaded tile, [ttihp-cpu-1-1-uart](https://github.com/JLNuijens/ttihp-cpu-1-1-uart). The memory is on that tile. This tile does not provide that supply, so the memory is not here.
+That memory needs consistent power. The continuous oscillation on that tile is the supply that keeps a word. This tile does not provide that supply, so the memory is not here.
 
-If a memory were available that could be written from the input, it would store the last cycle of the potential difference. The two input bytes change, that difference is the cycle, and the memory would keep that last difference. This tile does not have that memory either.
+Because of that, this tile does not do three things the first one does. It does not store a result. It does not read a stored word back onto the pins. It does not use the byte as an address.
+
+If another kind of RAM is available, one that does not need that continuous supply, it can hold the last walk until the next sequence of input code. This tile does not have that RAM either.
+
+The walks they asked for are on this tile: UART 8N1, SPI mode 0, I2C, and on `11` Manchester, JTAG, SWD, PS/2, a USB low-speed bit, and one CAN bit.
 
 ## How a transfer runs
 
-1. Set the protocol and the bit time.
+1. Set `ui[4:3]` and `ui[7:5]`.
 2. Put the byte on `uio`.
-3. Raise `ui[0]` for one change of the inputs.
-4. Change any input to take the next step. Leave them still and the outputs hold.
+3. Raise `ui[0]` for one walk.
+4. Change an input to take the next walk. Leave the inputs still and the outputs hold.
 
 Joshua Luke Nuijens, Axiom 1 Technology, LLC.
 
